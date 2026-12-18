@@ -18,7 +18,7 @@
 python -m venv .venv
 .\.venv\Scripts\Activate.ps1
 python -m pip install --upgrade pip
-python -m pip install torch torchvision numpy pandas scikit-learn
+python -m pip install torch torchvision numpy pandas scikit-learn matplotlib
 ```
 
 Для обучения перейдите в `src`. Подготовка данных нужна только при отсутствии или обновлении файлов в `data/images`:
@@ -161,4 +161,4 @@ xychart-beta
 
 ## Файлы результатов
 
-Для каждого эксперимента в `checkpoints/<название-эксперимента>/` сохраняются лучшая модель (`best_model.pth`), история обучения (`history.csv`) и метрики тестирования (`test_metrics.json`).
+Для каждого эксперимента в `checkpoints/<название-эксперимента>/` сохраняются лучшая модель (`best_model.pth`), история обучения (`history.csv`), метрики тестирования (`test_metrics.json`) и матрица ошибок (`error_matrix.png`).

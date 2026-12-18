@@ -20,6 +20,7 @@ from torchvision.transforms import v2
 from ImageDataset import ImageDataset
 from ModelEMA import ModelEMA
 from ResNet50 import ResNet50
+from error_matrix import make_error_matrix, save_error_matrix
 
 # Пути к данным и результатам
 
@@ -33,7 +34,7 @@ CHECKPOINT_DIR: Path = PROJECT_DIR / "checkpoints"
 
 SEED: int = random.randint(0, 2 ** 32 - 1)
 BATCH_SIZE: int = 64
-NUM_EPOCHS: int = 10
+NUM_EPOCHS: int = 20
 NUM_WORKERS: int = 4
 
 LEARNING_RATE: float | int = 1e-4
@@ -192,7 +193,11 @@ def train_one_epoch(
 
 
 @torch.no_grad()
-def evaluate(model: nn.Module, dataloader: DataLoader, criterion: nn.Module) -> dict[str, float | int]:
+def evaluate(
+        model: nn.Module,
+        dataloader: DataLoader,
+        criterion: nn.Module
+) -> tuple[dict[str, float | int], list[int], list[int]]:
     """Оценка модели"""
 
     model.eval()
@@ -215,7 +220,7 @@ def evaluate(model: nn.Module, dataloader: DataLoader, criterion: nn.Module) -> 
         predictions.extend(batch_predictions.cpu().tolist())
         all_labels.extend(labels.cpu().tolist())
 
-    return {
+    metrics: dict[str, float | int] = {
         "loss": total_loss / len(dataloader.dataset),  # type: ignore[bad-argument-type]
         "accuracy": accuracy_score(all_labels, predictions),
         "precision": precision_score(
@@ -237,6 +242,8 @@ def evaluate(model: nn.Module, dataloader: DataLoader, criterion: nn.Module) -> 
             zero_division=0
         )
     }
+
+    return metrics, all_labels, predictions
 
 
 def run_experiment(experiment_name: str, pretrained: bool, use_ema: bool = False) -> None:
@@ -273,7 +280,7 @@ def run_experiment(experiment_name: str, pretrained: bool, use_ema: bool = False
             original_weights = ema.apply(model)
 
         try:
-            validate_metrics: dict[str, float | int] = evaluate(model, val_loader, criterion)
+            validate_metrics, _, _ = evaluate(model, val_loader, criterion)
 
             if validate_metrics["loss"] < best_val_loss:
                 best_val_loss = validate_metrics["loss"]
@@ -332,7 +339,7 @@ def run_experiment(experiment_name: str, pretrained: bool, use_ema: bool = False
 
     model.load_state_dict(checkpoint["model_state_dict"])
 
-    test_metrics: dict[str, float | int] = evaluate(model, test_loader, criterion)
+    test_metrics, test_labels, test_predictions = evaluate(model, test_loader, criterion)
 
     with (experiment_dir / "test_metrics.json").open("w", encoding="utf-8") as file:
         json.dump(test_metrics, file, indent=4, ensure_ascii=False)
@@ -343,3 +350,9 @@ def run_experiment(experiment_name: str, pretrained: bool, use_ema: bool = False
     print(f"precision: {test_metrics['precision']:.4f}")
     print(f"recall:    {test_metrics['recall']:.4f}")
     print(f"f1:        {test_metrics['f1']:.4f}")
+
+    error_matrix: np.ndarray = make_error_matrix(test_labels, test_predictions, len(class_to_index))
+    class_names: list[str] = [
+        class_name for class_name, _ in sorted(class_to_index.items(), key=lambda item: item[1])
+    ]
+    save_error_matrix(error_matrix, class_names, experiment_dir / "error_matrix.png")
