@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import os
 import random
 from pathlib import Path
 from typing import Any
@@ -35,7 +36,7 @@ CHECKPOINT_DIR: Path = PROJECT_DIR / "checkpoints"
 SEED: int = random.randint(0, 2 ** 32 - 1)
 BATCH_SIZE: int = 64
 NUM_EPOCHS: int = 20
-NUM_WORKERS: int = 4
+NUM_WORKERS: int = 0 if os.name == "nt" else 4
 
 LEARNING_RATE: float | int = 1e-4
 WEIGHT_DECAY: float | int = 1e-5
