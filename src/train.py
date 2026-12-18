@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 import random
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any
 
 import numpy as np
 import pandas as pd
@@ -14,11 +14,12 @@ from torch.nn import CrossEntropyLoss
 from torch.optim import Adam, Optimizer
 from torch.optim.lr_scheduler import ReduceLROnPlateau
 from torch.utils.data import DataLoader
-from torchvision.models import ResNet, ResNet50_Weights, resnet50
+from torchvision.models import ResNet50_Weights
 from torchvision.transforms import v2
 
 from ImageDataset import ImageDataset
 from ModelEMA import ModelEMA
+from ResNet50 import ResNet50
 
 # Пути к данным и результатам
 
@@ -132,10 +133,13 @@ def create_dataloaders() -> tuple[DataLoader, DataLoader, DataLoader, dict[str, 
 
 # Создание модели
 
-def create_model(pretrained: bool) -> ResNet:
-    weights: Literal[ResNet50_Weights.IMAGENET1K_V2] | None = ResNet50_Weights.DEFAULT if pretrained else None
+def create_model(pretrained: bool) -> ResNet50:
+    model: ResNet50 = ResNet50()
 
-    model: ResNet = resnet50(weights=weights)
+    if pretrained:
+        pretrained_state_dict: dict[str, Tensor] = ResNet50_Weights.DEFAULT.get_state_dict(progress=True,
+                                                                                           check_hash=True)
+        model.load_state_dict(pretrained_state_dict)
 
     in_features: int = model.fc.in_features
     model.fc = nn.Linear(in_features, 120)
@@ -245,7 +249,7 @@ def run_experiment(experiment_name: str, pretrained: bool, use_ema: bool = False
 
     train_loader, val_loader, test_loader, class_to_index = create_dataloaders()
 
-    model: ResNet = create_model(pretrained)
+    model: ResNet50 = create_model(pretrained)
     criterion: CrossEntropyLoss = nn.CrossEntropyLoss()
     optimizer: Adam = Adam(model.parameters(), lr=LEARNING_RATE, weight_decay=WEIGHT_DECAY)
     scheduler = ReduceLROnPlateau(optimizer, factor=0.5, patience=3)

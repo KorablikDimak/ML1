@@ -1,10 +1,12 @@
+from __future__ import annotations
+
 import torch
 from torch import nn
 
 
 class ModelEMA:
-    def __init__(self, model: nn.Module, decay: float = 0.99) -> None:
-        self.decay: float = decay
+    def __init__(self, model: nn.Module, decay: float | int = 0.99) -> None:
+        self.decay: float | int = decay
         self.shadow: dict[str, torch.Tensor] = {
             name: value.detach().clone()
             for name, value in model.state_dict().items()

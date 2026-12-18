@@ -1,9 +1,23 @@
+import hashlib
 import json
 import random
+from collections import defaultdict
 from pathlib import Path
 
 import pandas as pd
 from sklearn.model_selection import train_test_split
+
+
+def get_file_hash(file_path: Path) -> str:
+    """Вычисляет SHA-256 файла по его содержимому."""
+
+    file_hash = hashlib.sha256()
+
+    with file_path.open("rb") as file:
+        for chunk in iter(lambda: file.read(8192), b""):
+            file_hash.update(chunk)
+
+    return file_hash.hexdigest()
 
 
 def scan_dataset(images_dir: Path) -> list[dict[str, str]]:
@@ -25,10 +39,77 @@ def scan_dataset(images_dir: Path) -> list[dict[str, str]]:
         for image_path in sorted(class_dir.rglob("*.jpg")):
             records.append({
                 "image_path": image_path.relative_to(images_dir).as_posix(),
-                "class_name": class_name
+                "class_name": class_name,
+                "content_hash": get_file_hash(image_path)
             })
 
     return records
+
+
+def find_duplicates(records: list[dict[str, str]]) -> dict[str, list[str]]:
+    """Возвращает группы путей к файлам с одинаковым содержимым."""
+
+    paths_by_hash: dict[str, list[str]] = defaultdict(list)
+
+    for record in records:
+        paths_by_hash[record["content_hash"]].append(record["image_path"])
+
+    return {
+        content_hash: paths
+        for content_hash, paths in paths_by_hash.items()
+        if len(paths) > 1
+    }
+
+
+def report_dataset_duplicates(records: list[dict[str, str]]) -> None:
+    """Сообщает о файлах с одинаковым содержимым в исходном датасете."""
+
+    duplicates = find_duplicates(records)
+
+    if not duplicates:
+        print("Дубликаты изображений в исходном датасете не найдены.")
+        return
+
+    print(f"Найдено групп дубликатов изображений: {len(duplicates)}.")
+
+    for paths in duplicates.values():
+        print("  " + ", ".join(paths))
+
+
+def check_split_duplicates(train: pd.DataFrame, validate: pd.DataFrame, test: pd.DataFrame,
+                           records: list[dict[str, str]]) -> None:
+    """Проверяет повторы изображений внутри выборок и между ними."""
+
+    hash_by_path: dict[str, str] = {
+        record["image_path"]: record["content_hash"]
+        for record in records
+    }
+    paths_by_hash: dict[str, dict[str, list[str]]] = defaultdict(lambda: defaultdict(list))
+
+    for split_name, dataframe in (("train", train), ("validate", validate), ("test", test)):
+        for image_path in dataframe["image_path"]:
+            paths_by_hash[hash_by_path[image_path]][split_name].append(image_path)
+
+    duplicates = {
+        content_hash: split_paths
+        for content_hash, split_paths in paths_by_hash.items()
+        if sum(len(paths) for paths in split_paths.values()) > 1
+    }
+
+    if not duplicates:
+        print("Дубликаты изображений в выборках не найдены.")
+        return
+
+    print(f"Найдено групп дубликатов в выборках: {len(duplicates)}.")
+
+    for split_paths in duplicates.values():
+        if len(split_paths) > 1:
+            print("  Дубликаты пересекают выборки:")
+        else:
+            print(f"  Дубликаты внутри выборки {next(iter(split_paths))}:")
+
+        for split_name, paths in split_paths.items():
+            print(f"    {split_name}: " + ", ".join(paths))
 
 
 def split_dataset(records) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame, dict[str, int]]:
@@ -73,9 +154,10 @@ def save_results(train: pd.DataFrame, validate: pd.DataFrame, test: pd.DataFrame
     output_dir.mkdir(parents=True, exist_ok=True)
 
     # Сохраняем каждую выборку в отдельный CSV-файл.
-    train.to_csv(output_dir / "train.csv", index=False)
-    validate.to_csv(output_dir / "validate.csv", index=False)
-    test.to_csv(output_dir / "test.csv", index=False)
+    columns_to_save = ["image_path", "class_index"]
+    train[columns_to_save].to_csv(output_dir / "train.csv", index=False)
+    validate[columns_to_save].to_csv(output_dir / "validate.csv", index=False)
+    test[columns_to_save].to_csv(output_dir / "test.csv", index=False)
 
     # Сохраняем соответствие названий классов индексам.
     with (output_dir / "classes.json").open("w", encoding="utf-8") as file:
@@ -88,9 +170,11 @@ def main():
 
     # Сканируем датасет.
     records: list[dict[str, str]] = scan_dataset(input_dir)
+    report_dataset_duplicates(records)
 
     # Разделяем данные на три выборки.
     train, validate, test, class_to_index = split_dataset(records)
+    check_split_duplicates(train, validate, test, records)
 
     # Сохраняем результаты.
     save_results(train, validate, test, class_to_index, output_dir)
