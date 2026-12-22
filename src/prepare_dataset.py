@@ -76,6 +76,26 @@ def report_dataset_duplicates(records: list[dict[str, str]]) -> None:
         print("  " + ", ".join(paths))
 
 
+def remove_duplicates(records: list[dict[str, str]]) -> list[dict[str, str]]:
+    """Оставляет по одному изображению с каждым уникальным содержимым.
+
+    Изображения-дубликаты удаляются только из списка записей;
+    сами файлы на диске не трогаются.
+    """
+
+    unique_records: list[dict[str, str]] = []
+    seen_hashes: set[str] = set()
+
+    # Записи уже отсортированы по классам и путям, поэтому
+    # первым всегда остаётся детерминированный представитель группы.
+    for record in records:
+        if record["content_hash"] not in seen_hashes:
+            seen_hashes.add(record["content_hash"])
+            unique_records.append(record)
+
+    return unique_records
+
+
 def check_split_duplicates(train: pd.DataFrame, validate: pd.DataFrame, test: pd.DataFrame,
                            records: list[dict[str, str]]) -> None:
     """Проверяет повторы изображений внутри выборок и между ними."""
@@ -171,6 +191,11 @@ def main():
     # Сканируем датасет.
     records: list[dict[str, str]] = scan_dataset(input_dir)
     report_dataset_duplicates(records)
+
+    # Удаляем дубликаты из выборки, оставляя файлы на диске нетронутыми.
+    unique_records: list[dict[str, str]] = remove_duplicates(records)
+    print(f"Удалено дубликатов изображений: {len(records) - len(unique_records)}.")
+    records = unique_records
 
     # Разделяем данные на три выборки.
     train, validate, test, class_to_index = split_dataset(records)
